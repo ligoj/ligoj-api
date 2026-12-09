@@ -61,7 +61,7 @@ public interface NodeRepository extends RestRepository<Node, String> {
 	 *
 	 * @return the nodes.
 	 */
-	@Query("SELECT n, p FROM Node n LEFT JOIN ParameterValue p ON (p.node = n"
+	@Query("SELECT n, p FROM Node n LEFT JOIN ParameterValue p ON (p.node = n AND p.external IS NULL"
 			+ " AND p.parameter IN (SELECT param FROM Parameter param WHERE param.secured != TRUE)) ORDER BY UPPER(n.name)")
 	List<Object[]> findAllWithValuesSecure();
 

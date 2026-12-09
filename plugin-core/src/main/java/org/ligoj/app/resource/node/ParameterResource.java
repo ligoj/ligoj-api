@@ -35,6 +35,18 @@ public class ParameterResource {
 	@Autowired
 	private SecurityHelper securityHelper;
 
+	@Autowired
+	private ExternalSecretResolver resolver;
+
+	/**
+	 * Return the parameter definition with the allowed path prefix of an external value for the given node.
+	 */
+	private ParameterVo toVo(final String node, final Parameter entity) {
+		final var vo = NodeHelper.toVo(entity);
+		vo.setExternalPrefix(resolver.getPrefix(node, entity));
+		return vo;
+	}
+
 	/**
 	 * Return a parameter attached to a visible node for the current user.
 	 *
@@ -60,7 +72,7 @@ public class ParameterResource {
 	@Path("{node:service:.+}/parameter/{mode}")
 	public List<ParameterVo> getNotProvidedParameters(@PathParam("node") final String node,
 			@PathParam("mode") final SubscriptionMode mode) {
-		return repository.getOrphanParameters(node, mode, securityHelper.getLogin()).stream().map(NodeHelper::toVo)
+		return repository.getOrphanParameters(node, mode, securityHelper.getLogin()).stream().map(p -> toVo(node, p))
 				.sorted(Comparator.comparing(AbstractBusinessEntity::getId)).toList();
 	}
 
@@ -74,6 +86,6 @@ public class ParameterResource {
 	 */
 	public List<ParameterVo> getNotProvidedAndAssociatedParameters(final String node, final SubscriptionMode mode) {
 		return repository.getOrphanParametersExt(node, mode, securityHelper.getLogin()).stream()
-				.map(NodeHelper::toVo).toList();
+				.map(p -> toVo(node, p)).toList();
 	}
 }

@@ -4,6 +4,8 @@
 package org.ligoj.app.resource.node;
 
 import jakarta.transaction.Transactional;
+import org.jasypt.exceptions.EncryptionInitializationException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import org.ligoj.app.resource.ServicePluginLocator;
 import org.ligoj.bootstrap.core.json.ObjectMapperTrim;
 import org.ligoj.bootstrap.core.resource.BusinessException;
 import org.ligoj.bootstrap.core.validation.ValidationJsonException;
+import org.mockito.Mockito;
 import org.springframework.aop.TargetClassAware;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
@@ -57,6 +60,9 @@ class NodeConnectionCheckTest extends AbstractAppTest {
 	@Autowired
 	private CacheManager cacheManager;
 
+	@Autowired
+	private ExternalSecretResolver resolver;
+
 	private NodeResource resource;
 
 	private ToolPlugin plugin;
@@ -87,6 +93,24 @@ class NodeConnectionCheckTest extends AbstractAppTest {
 			checked.add(i.getArgument(1));
 			return true;
 		});
+	}
+
+	@AfterEach
+	void restoreStore() {
+		ExternalSecretResolverTest.restoreStore(resolver);
+	}
+
+	/**
+	 * Make the stored value of a parameter of the node <code>service:bt:jira:6</code> a reference.
+	 */
+	private void setExternal(final String parameter, final String reference) {
+		final var value = parameterValueRepository.findAll().stream()
+				.filter(v -> v.getNode() != null && "service:bt:jira:6".equals(v.getNode().getId())
+						&& parameter.equals(v.getParameter().getId())).findFirst().orElseThrow();
+		value.setData(reference);
+		value.setExternal(ParameterValue.EXTERNAL_MASTER);
+		parameterValueRepository.saveAndFlush(value);
+		clearAllCache();
 	}
 
 	private ParameterValueCreateVo value(final String parameter, final String text) {
@@ -175,6 +199,32 @@ class NodeConnectionCheckTest extends AbstractAppTest {
 		when(plugin.checkConnection(anyString(), anyMap())).thenThrow(new BusinessException("Cannot access to the tool with these parameters"));
 		final var result = resource.checkConnection(node("service:bt:jira:6", value("service:bt:jira:url", "http://remote")));
 		Assertions.assertEquals("Cannot access to the tool with these parameters", result.getMessage());
+	}
+
+	@Test
+	void checkConnectionExternalRead() {
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		Mockito.doThrow(new EncryptionInitializationException("HTTP 404")).when(store)
+				.read("secret/data/ligoj/service:bt:jira:user", "user");
+		setExternal("service:bt:jira:user", "secret/data/ligoj/service:bt:jira:user");
+		final var result = resource.checkConnection(node("service:bt:jira:6", untouched("service:bt:jira:user")));
+		// The error of the parameter, with its cause
+		Assertions.assertFalse(result.isUp());
+		Assertions.assertNull(result.getMessage());
+		Assertions.assertEquals(Map.of("service:bt:jira:user", List.of(Map.of("rule", "external-read", "parameters",
+				Map.of("cause", "HTTP 404")))), result.getErrors());
+		verifyNoInteractions(plugin);
+	}
+
+	@Test
+	void checkConnectionExternalScope() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		setExternal("service:bt:jira:user", "secret/data/ligoj/service:build:jenkins");
+		final var result = resource.checkConnection(node("service:bt:jira:6", untouched("service:bt:jira:user")));
+		Assertions.assertNull(result.getMessage());
+		Assertions.assertEquals(Map.of("service:bt:jira:user", List.of(Map.of("rule", "external-scope"))),
+				result.getErrors());
+		verifyNoInteractions(plugin);
 	}
 
 	@Test

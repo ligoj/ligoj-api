@@ -1769,4 +1769,99 @@ class NodeResourceTest extends AbstractAppTest {
 		Assertions.assertEquals(CredentialExpiryLevel.WARNING, vo.getCredentialExpiryLevel());
 		Assertions.assertEquals(CredentialExpiryLevel.WARNING, resource.findById(SONAR).getCredentialExpiryLevel());
 	}
+
+	// External values
+
+	private static final String PKEY_SECRET = "secret/data/ligoj/service:bt:jira:pkey";
+	private static final String PASSWORD_SECRET = "secret/data/ligoj/service:bt:jira:password";
+
+	@Autowired
+	private ExternalSecretResolver resolver;
+
+	@AfterEach
+	void restoreStore() {
+		ExternalSecretResolverTest.restoreStore(resolver);
+	}
+
+	/**
+	 * Store a value, replacing the existing one of the same parameter and holder.
+	 */
+	private void store(final Node node, final Subscription subscription, final String parameter, final String data,
+			final String external) {
+		final var value = parameterValueRepository.findAll().stream()
+				.filter(v -> v.getParameter().getId().equals(parameter)
+						&& (node == null ? subscription.equals(v.getSubscription()) : node.equals(v.getNode())))
+				.findFirst().orElseGet(() -> {
+					final var created = new ParameterValue();
+					created.setNode(node);
+					created.setSubscription(subscription);
+					created.setParameter(em.find(Parameter.class, parameter));
+					return created;
+				});
+		value.setData(data);
+		value.setExternal(external);
+		parameterValueRepository.saveAndFlush(value);
+	}
+
+	@Test
+	void findSubscriptionsWithParamsExternal() {
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		doReturn("resolved").when(store).read(PKEY_SECRET, "pkey");
+		final var subscription = subscriptionRepository.findAllBy("node.id", "service:bt:jira:4").getFirst();
+		store(null, subscription, "service:bt:jira:pkey", PKEY_SECRET, ParameterValue.EXTERNAL_MASTER);
+		store(null, subscription, "service:bt:jira:password", cryptoHelper.encrypt("plain"), null);
+		store(null, subscription, "service:bt:jira:user", "secret/data/ligoj/service:build:jenkins",
+				ParameterValue.EXTERNAL_MASTER);
+		em.clear();
+
+		final var result = resource.findSubscriptionsWithParams("service:bt:jira:4");
+		Assertions.assertEquals(1, result.size());
+		final var parameters = result.values().iterator().next();
+		Assertions.assertEquals("resolved", parameters.get("service:bt:jira:pkey"));
+		Assertions.assertEquals("plain", parameters.get("service:bt:jira:password"));
+		Assertions.assertEquals("10074", parameters.get("service:bt:jira:project"));
+		Assertions.assertFalse(parameters.containsKey("service:bt:jira:user"));
+	}
+
+	@Test
+	void checkSubscriptionsStatusExternalFailure() throws Exception {
+		mockApplicationContext();
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		doThrow(new org.jasypt.exceptions.EncryptionInitializationException("HTTP 503")).when(store).read(PASSWORD_SECRET,
+				"password");
+		final var jira6 = em.find(Node.class, "service:bt:jira:6");
+		store(jira6, null, "service:bt:jira:password", PASSWORD_SECRET, ParameterValue.EXTERNAL_MASTER);
+
+		// Every tool is UP, every subscription is UP
+		final var tool = mock(JiraPluginResource.class);
+		when(resourceMock.locator.getResourceExpected(ArgumentMatchers.anyString(), ArgumentMatchers.eq(ToolPlugin.class)))
+				.thenReturn(tool);
+		when(tool.checkStatus(ArgumentMatchers.anyString(), ArgumentMatchers.anyMap())).thenReturn(true);
+		when(tool.checkSubscriptionStatus(ArgumentMatchers.anyInt(), ArgumentMatchers.anyString(),
+				ArgumentMatchers.anyMap())).thenReturn(new SubscriptionStatusWithData());
+
+		resourceMock.checkSubscriptionsStatus();
+
+		// The node whose value cannot be resolved is DOWN, with its subscriptions, and is not called
+		Assertions.assertEquals("DOWN", eventRepository.findFirstByNodeAndTypeOrderByIdDesc(jira6, EventType.STATUS).getValue());
+		final var subscription = subscriptionRepository.findAllBy("node.id", "service:bt:jira:6").getFirst();
+		Assertions.assertEquals("DOWN",
+				eventRepository.findFirstBySubscriptionAndTypeOrderByIdDesc(subscription, EventType.STATUS).getValue());
+		verify(tool, never()).checkStatus(ArgumentMatchers.eq("service:bt:jira:6"), ArgumentMatchers.anyMap());
+
+		// The other nodes are still checked
+		Assertions.assertEquals("UP", eventRepository
+				.findFirstByNodeAndTypeOrderByIdDesc(em.find(Node.class, "service:bt:jira:4"), EventType.STATUS).getValue());
+		Assertions.assertFalse(((javax.cache.Cache<?, ?>) cacheManager.getCache(ExternalSecretResolver.CACHE)
+				.getNativeCache()).iterator().hasNext());
+
+		// A manual check of this node reports it DOWN
+		Assertions.assertEquals(NodeStatus.DOWN, resourceMock.checkNodeStatus("service:bt:jira:6"));
+
+		// A node reported UP, whose values can no longer be resolved, has its subscriptions DOWN
+		eventRepository.deleteAll(eventRepository.findAll().stream().filter(e -> subscription.equals(e.getSubscription())).toList());
+		resourceMock.checkSubscriptionStatus(jira6, NodeStatus.UP);
+		Assertions.assertEquals("DOWN",
+				eventRepository.findFirstBySubscriptionAndTypeOrderByIdDesc(subscription, EventType.STATUS).getValue());
+	}
 }

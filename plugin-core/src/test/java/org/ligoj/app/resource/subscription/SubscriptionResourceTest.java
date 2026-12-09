@@ -858,6 +858,21 @@ class SubscriptionResourceTest extends AbstractOrgTest {
 	}
 
 	@Test
+	void refreshStatusesPostExternalFailure() throws IOException {
+		persistEntities("csv", new Class<?>[]{Event.class}, StandardCharsets.UTF_8);
+		clearAllCache();
+		// A reference that cannot be resolved: no secret manager is configured
+		final var value = parameterValueRepository.findAllBy("subscription.id", subscription).getFirst();
+		value.setExternal(ParameterValue.EXTERNAL_MASTER);
+		parameterValueRepository.saveAndFlush(value);
+		final var status = resource.refreshStatusesPost(Collections.singleton(subscription)).get(subscription);
+		Assertions.assertEquals(NodeStatus.DOWN, status.getStatus());
+		Assertions.assertEquals(subscription, status.getId().intValue());
+		Assertions.assertEquals("service:bt:jira:4", status.getNode());
+		Assertions.assertFalse(status.getParameters().containsKey(value.getParameter().getId()));
+	}
+
+	@Test
 	void refreshStatusPost() throws IOException {
 		persistEntities("csv", new Class<?>[]{Event.class}, StandardCharsets.UTF_8);
 		Assertions.assertEquals(NodeStatus.UP, resource.refreshStatusPost(subscription).getStatus());

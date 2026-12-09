@@ -151,7 +151,7 @@ public interface ParameterValueRepository extends RestRepository<ParameterValue,
 	@Query("""
 			SELECT v FROM ParameterValue v
 			    INNER JOIN FETCH v.parameter AS param
-			    WHERE param.secured != TRUE AND
+			    WHERE param.secured != TRUE AND v.external IS NULL AND
 			""" + RELATED_SUBSCRIPTION)
 	List<ParameterValue> findAllSecureBySubscription(int subscription, Collection<String> nodes);
 
@@ -204,6 +204,7 @@ public interface ParameterValueRepository extends RestRepository<ParameterValue,
 			    AND param.id = :parameter
 			    AND UPPER(v.data) LIKE UPPER(CONCAT(CONCAT('%', :criteria),'%'))
 			    AND param.secured != TRUE
+			    AND v.external IS NULL
 			    AND (s.node.id = :node OR s.node.id LIKE CONCAT(:node, ':%'))
 			    AND (v.subscription.id = s.id OR s.node.id LIKE CONCAT(v.node.id, ':%'))
 			  ORDER BY v.data, v.id

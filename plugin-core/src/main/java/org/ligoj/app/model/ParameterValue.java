@@ -28,6 +28,11 @@ import lombok.ToString;
 public class ParameterValue extends AbstractAudited<Integer> implements NodeScoped<Integer> {
 
 	/**
+	 * {@link #external} source of a secret read through the connection of the master password.
+	 */
+	public static final String EXTERNAL_MASTER = "master";
+
+	/**
 	 * Parameter definition
 	 */
 	@NotNull
@@ -49,6 +54,15 @@ public class ParameterValue extends AbstractAudited<Integer> implements NodeScop
 	@Length(max = 4096)
 	@Column(length = 4096)
 	private String data;
+
+	/**
+	 * Source of an external value. <code>null</code> when {@link #data} is the value. {@value #EXTERNAL_MASTER} when
+	 * {@link #data} is the reference of a secret read through the connection of the master password, as
+	 * <code>path</code> or <code>path#field</code>.
+	 */
+	@Length(max = 32)
+	@Column(length = 32)
+	private String external;
 
 	/**
 	 * Optional linked node providing this value. Either this attribute, either {@link #subscription} is not

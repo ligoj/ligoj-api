@@ -93,6 +93,12 @@ public class Parameter extends AbstractStringKeyEntity {
 	private Boolean availableForNode;
 
 	/**
+	 * <code>false</code> when a value of this parameter cannot be a reference to an external secret, such as a value
+	 * read by a database query. Default is <code>true</code>.
+	 */
+	private Boolean availableForExternal;
+
+	/**
 	 * <code>true</code> when this parameter is deprecated: still read and editable, but superseded by another one. The
 	 * UI marks it and shows the optional <code>&lt;id&gt;-deprecated</code> notice of the plugin. Nullable, so the
 	 * schema update leaves existing rows untouched; <code>null</code> means not deprecated.

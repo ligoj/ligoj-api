@@ -369,6 +369,9 @@ public class NodeResource extends AbstractLockedResource<Node, String> {
 			result.setUp(plugin.checkConnection(vo.getId(), parameters));
 		} catch (final ValidationJsonException e) {
 			result.setErrors(e.getErrors());
+		} catch (final ExternalValueException e) {
+			// A reference that cannot be resolved: an error of its parameter, with the cause
+			result.setErrors(e.getErrors());
 		} catch (final BusinessException e) {
 			result.setMessage(e.getMessage());
 		} catch (final Exception e) { // NOSONAR: any failure of the tool is a failed check
@@ -439,8 +442,8 @@ public class NodeResource extends AbstractLockedResource<Node, String> {
 	 * @return the new status.
 	 */
 	private NodeStatus checkNodeStatus(final Node node) {
-		final var parameters = pvResource.getNodeParameters(node.getId());
-		final var status = self.checkNodeStatus(node.getId(), parameters);
+		final var parameters = getNodeParameters(node);
+		final var status = checkNodeStatus(node, parameters);
 		if (status.isUp()) {
 			checkCredentialExpiry(node, parameters);
 			checkVersion(node, parameters);
@@ -449,6 +452,28 @@ public class NodeResource extends AbstractLockedResource<Node, String> {
 			checkSubscriptionStatus(node, status);
 		}
 		return status;
+	}
+
+	/**
+	 * Return the parameters of a node, with the resolved external values.
+	 *
+	 * @return The parameters. <code>null</code> when an external value cannot be resolved: the node is then DOWN.
+	 */
+	private Map<String, String> getNodeParameters(final Node node) {
+		try {
+			return pvResource.getNodeParameters(node.getId());
+		} catch (final BusinessException e) {
+			log.warn("Parameters of node {} cannot be resolved, the node is DOWN: {} {}", node.getId(), e.getMessage(),
+					e.getParameters());
+			return null;
+		}
+	}
+
+	/**
+	 * Check the status of a node with its parameters, DOWN when they cannot be resolved.
+	 */
+	private NodeStatus checkNodeStatus(final Node node, final Map<String, String> parameters) {
+		return parameters == null ? NodeStatus.DOWN : self.checkNodeStatus(node.getId(), parameters);
 	}
 
 	/**
@@ -615,9 +640,16 @@ public class NodeResource extends AbstractLockedResource<Node, String> {
 	protected Map<Subscription, Map<String, String>> findSubscriptionsWithParams(final String id) {
 		final var result = new HashMap<Subscription, Map<String, String>>();
 		for (final var entityTab : subscriptionRepository.findAllWithValuesByNode(id)) {
+			final var subscription = (Subscription) entityTab[0];
 			final var value = (ParameterValue) entityTab[1];
-			result.computeIfAbsent((Subscription) entityTab[0], _ -> new HashMap<>()).put(value.getParameter().getId(),
-					value.getData());
+			final var parameters = result.computeIfAbsent(subscription, _ -> new HashMap<>());
+			try {
+				Optional.ofNullable(pvResource.toValue(value))
+						.ifPresent(v -> parameters.put(value.getParameter().getId(), v));
+			} catch (final BusinessException e) {
+				log.warn("Parameter {} of subscription {} cannot be resolved and is ignored: {} {}",
+						value.getParameter().getId(), subscription.getId(), e.getMessage(), e.getParameters());
+			}
 		}
 		return result;
 	}
@@ -629,7 +661,7 @@ public class NodeResource extends AbstractLockedResource<Node, String> {
 	 * @param status node status
 	 */
 	protected void checkSubscriptionStatus(final Node node, final NodeStatus status) {
-		final var nodeParameters = pvResource.getNodeParameters(node.getId());
+		final var nodeParameters = getNodeParameters(node);
 
 		// Retrieve subscriptions where parameters are redefined.
 		// Other subscriptions get the node's status.
@@ -638,14 +670,14 @@ public class NodeResource extends AbstractLockedResource<Node, String> {
 		var newStatus = status;
 		if (status == null) {
 			// Node status is unknown for now, need a check
-			newStatus = NodeStatus.getValue(self.checkNodeStatus(node.getId(), nodeParameters).isUp());
+			newStatus = checkNodeStatus(node, nodeParameters);
 
 			// Update the node status
 			eventResource.registerEvent(node, EventType.STATUS, newStatus.name());
 		}
 
-		// Check the subscriptions
-		if (newStatus.isUp()) {
+		// Check the subscriptions, the parameters of the node may no longer be resolved since its check
+		if (newStatus.isUp() && nodeParameters != null) {
 			// Check only the subscription in UP nodes
 			checkNodeSubscriptions(node, nodeParameters, subscriptions);
 		} else {

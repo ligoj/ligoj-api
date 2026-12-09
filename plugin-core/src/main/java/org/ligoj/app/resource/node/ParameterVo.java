@@ -73,6 +73,18 @@ public class ParameterVo extends AbstractBusinessEntity<String> {
 	private Boolean availableForNode;
 
 	/**
+	 * <code>true</code> when a value of this parameter can be a reference to an external secret. Mirrors
+	 * {@code Parameter#getAvailableForExternal}; a {@code null} entity value is exposed as {@link Boolean#TRUE}.
+	 */
+	private Boolean availableForExternal;
+
+	/**
+	 * The allowed path prefix of a reference to an external secret for the requested node. <code>null</code> when a
+	 * reference is not possible: not a text parameter, refused by the parameter, or no secret manager configured.
+	 */
+	private String externalPrefix;
+
+	/**
 	 * <code>true</code> when this parameter is deprecated: superseded by another one, still readable and editable.
 	 */
 	private boolean deprecated;

@@ -201,4 +201,33 @@ class ParameterResourceTest extends AbstractAppTest {
 		Assertions.assertTrue(parameters.contains("service:id:parent-group"));
 	}
 
+	@Autowired
+	private ExternalSecretResolver resolver;
+
+	@Test
+	void externalPrefix() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		try {
+			final var parameters = resource.getNotProvidedAndAssociatedParameters("service:bt:jira:6", SubscriptionMode.LINK);
+			final var password = parameters.stream().filter(p -> "service:bt:jira:password".equals(p.getId())).findFirst().orElseThrow();
+			Assertions.assertEquals("secret/data/ligoj/service:bt:jira:password", password.getExternalPrefix());
+			Assertions.assertTrue(password.getAvailableForExternal());
+			repository.findOneExpected("service:bt:jira:url").setAvailableForExternal(false);
+			final var url = resource.getNotProvidedAndAssociatedParameters("service:bt:jira:6", SubscriptionMode.LINK).stream()
+					.filter(p -> "service:bt:jira:url".equals(p.getId())).findFirst().orElseThrow();
+			Assertions.assertFalse(url.getAvailableForExternal());
+			Assertions.assertNull(url.getExternalPrefix());
+			Assertions.assertNull(parameters.stream().filter(p -> "service:bt:jira:project".equals(p.getId())).findFirst()
+					.orElseThrow().getExternalPrefix());
+			Assertions.assertEquals("secret/data/ligoj/service:bt:jira:password",
+					resource.getNotProvidedParameters("service:bt:jira", SubscriptionMode.LINK).stream()
+							.filter(p -> "service:bt:jira:password".equals(p.getId())).findFirst().orElseThrow()
+							.getExternalPrefix());
+		} finally {
+			ExternalSecretResolverTest.restoreStore(resolver);
+		}
+		// Disabled store
+		Assertions.assertTrue(resource.getNotProvidedAndAssociatedParameters("service:bt:jira:6", SubscriptionMode.LINK).stream()
+				.allMatch(p -> p.getExternalPrefix() == null));
+	}
 }

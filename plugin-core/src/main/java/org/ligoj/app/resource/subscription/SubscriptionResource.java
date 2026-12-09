@@ -586,8 +586,16 @@ public class SubscriptionResource extends AbstractLockedResource<Subscription, I
 	 * @return The fresh status.
 	 */
 	private SubscriptionStatusWithData refreshSubscription(final Subscription subscription, final String lastValue) {
-		final var parameters = getParametersNoCheck(subscription.getId());
-		final var statusWithData = nodeResource.checkSubscriptionStatus(subscription, parameters);
+		SubscriptionStatusWithData statusWithData;
+		try {
+			statusWithData = nodeResource.checkSubscriptionStatus(subscription, getParametersNoCheck(subscription.getId()));
+		} catch (final BusinessException e) {
+			// An external value cannot be resolved: only this subscription is DOWN
+			log.warn("Parameters of subscription {} cannot be resolved, the subscription is DOWN: {} {}",
+					subscription.getId(), e.getMessage(), e.getParameters());
+			statusWithData = new SubscriptionStatusWithData(false);
+			statusWithData.setNode(subscription.getNode().getId());
+		}
 		statusWithData.setId(subscription.getId());
 		statusWithData.setProject(subscription.getProject().getId());
 		statusWithData.setParameters(parameterValueResource.getNonSecuredSubscriptionParameters(subscription.getId()));

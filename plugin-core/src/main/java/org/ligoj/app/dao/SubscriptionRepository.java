@@ -81,7 +81,7 @@ public interface SubscriptionRepository extends RestRepository<Subscription, Int
 	@Query("SELECT s, p FROM Subscription s, ParameterValue p INNER JOIN FETCH s.node service LEFT JOIN p.subscription subscription INNER JOIN FETCH p.parameter param "
 			+ " LEFT JOIN p.node n0 LEFT JOIN n0.refined n1 LEFT JOIN n1.refined n2 LEFT JOIN service.refined sn0 LEFT JOIN sn0.refined sn1"
 			+ " WHERE (service.id = :node OR sn0.id = :node OR sn1.id = :node)"
-			+ "   AND (subscription = s OR  n0.id = service.id OR n1.refined.id = service.id OR n2.refined.id = service.id) AND param.secured != TRUE")
+			+ "   AND (subscription = s OR  n0.id = service.id OR n1.refined.id = service.id OR n2.refined.id = service.id) AND param.secured != TRUE AND p.external IS NULL")
 	List<Object[]> findAllWithValuesSecureByNode(String node);
 
 	/**
@@ -125,7 +125,7 @@ public interface SubscriptionRepository extends RestRepository<Subscription, Int
 	 * @return the subscriptions of given project and their own values.
 	 */
 	@Query("SELECT s, p FROM ParameterValue p INNER JOIN p.subscription s INNER JOIN FETCH s.node INNER JOIN FETCH p.parameter param"
-			+ " WHERE s.project.id = :project AND param.secured != TRUE")
+			+ " WHERE s.project.id = :project AND param.secured != TRUE AND p.external IS NULL")
 	List<Object[]> findAllWithSubscriptionValuesSecureByProject(int project);
 
 	/**
@@ -140,7 +140,7 @@ public interface SubscriptionRepository extends RestRepository<Subscription, Int
 			+ " LEFT JOIN parent.refined grandParent, ParameterValue p INNER JOIN FETCH p.parameter param"
 			+ " WHERE s.project.id = :project"
 			+ " AND (p.node.id = service.id OR p.node.id = parent.id OR p.node.id = grandParent.id)"
-			+ " AND param.secured != TRUE")
+			+ " AND param.secured != TRUE AND p.external IS NULL")
 	List<Object[]> findAllWithNodeValuesSecureByProject(int project);
 
 	/**

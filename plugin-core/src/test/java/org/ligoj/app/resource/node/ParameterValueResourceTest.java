@@ -6,19 +6,24 @@ package org.ligoj.app.resource.node;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.transaction.Transactional;
 import org.jasypt.encryption.StringEncryptor;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.ligoj.app.AbstractAppTest;
 import org.ligoj.app.api.SubscriptionMode;
+import org.ligoj.app.dao.NodeRepository;
 import org.ligoj.app.dao.ParameterRepository;
+import org.ligoj.app.dao.SubscriptionRepository;
 import org.ligoj.app.dao.ParameterValueRepository;
 import org.ligoj.app.dao.ProjectRepository;
 import org.ligoj.app.model.*;
 import org.ligoj.app.resource.node.sample.BugTrackerResource;
 import org.ligoj.app.resource.node.sample.BuildResource;
 import org.ligoj.app.resource.node.sample.JiraBaseResource;
+import org.ligoj.bootstrap.MatcherUtil;
+import org.mockito.Mockito;
 import org.ligoj.bootstrap.core.resource.BusinessException;
 import org.ligoj.bootstrap.core.resource.TechnicalException;
 import org.ligoj.bootstrap.core.validation.ValidationJsonException;
@@ -60,6 +65,20 @@ class ParameterValueResourceTest extends AbstractAppTest {
 	@Autowired
 	private StringEncryptor encryptor;
 
+	@Autowired
+	private ExternalSecretResolver resolver;
+
+	@Autowired
+	private SubscriptionRepository subscriptionRepository;
+
+	@Autowired
+	private NodeRepository nodeRepository;
+
+	@AfterEach
+	void restoreStore() {
+		ExternalSecretResolverTest.restoreStore(resolver);
+	}
+
 	@BeforeEach
 	void prepare() throws IOException {
 		persistEntities("csv",
@@ -76,7 +95,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne(name).getId());
 		parameterValue.setText(value);
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals(value, entity.getData());
@@ -92,7 +111,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("service:bt:jira:jdbc-url").getId());
 		parameterValue.setText("value");
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertTrue(entity.toString().contains("id=service:bt:jira:jdbc-url"));
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertNotEquals("value", entity.getData());
@@ -104,7 +123,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("service:bt:jira:jdbc-url").getId());
 		parameterValue.setText(encryptor.encrypt("value"));
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertNotEquals("value", entity.getData());
@@ -127,14 +146,14 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("c_17").getId());
 		parameterValue.setText("1a");
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
 	void createTextEmpty() {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("c_17").getId());
-		Assertions.assertNull(resource.createInternal(parameterValue));
+		Assertions.assertNull(resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -142,7 +161,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("c_3").getId());
 		parameterValue.setIndex(1);
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals("1", entity.getData());
 	}
@@ -151,13 +170,13 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne(name).getId());
 		parameterValue.setIndex(index);
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	private void createNull(final String name) {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne(name).getId());
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -180,7 +199,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("c_4").getId());
 		parameterValue.setInteger(1);
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals("1", entity.getData());
 	}
@@ -190,7 +209,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("c_19").getId());
 		parameterValue.setInteger(-100);
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals("-100", entity.getData());
 	}
@@ -199,7 +218,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne(name).getId());
 		parameterValue.setInteger(integer);
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -227,7 +246,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("c_5").getId());
 		parameterValue.setBool(Boolean.TRUE);
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals(parameterValue.getBool().toString(), entity.getData());
 	}
@@ -242,7 +261,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var parameterValue = new ParameterValueCreateVo();
 		parameterValue.setParameter(parameterRepository.findOne("c_6").getId());
 		parameterValue.setDate(new Date());
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals(String.valueOf(parameterValue.getDate().getTime()), entity.getData());
 	}
@@ -254,7 +273,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var date = new Date();
 		date.setTime(0);
 		parameterValue.setDate(date);
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -270,7 +289,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		tags.add("value_1");
 		tags.add("value_X");
 		parameterValue.setTags(tags);
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals("[\"VALUE_1\",\"VALUE_X\"]", entity.getData());
 	}
@@ -282,7 +301,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final List<String> tags = new ArrayList<>();
 		tags.add("\t");
 		parameterValue.setTags(tags);
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -298,7 +317,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		tags.add(1);
 		tags.add(2);
 		parameterValue.setSelections(tags);
-		final var entity = resource.createInternal(parameterValue);
+		final var entity = resource.createInternal(parameterValue, "service:bt:jira:6");
 		Assertions.assertEquals(parameterValue.getParameter(), entity.getParameter().getId());
 		Assertions.assertEquals("[1,2]", entity.getData());
 	}
@@ -315,7 +334,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final List<Integer> tags = new ArrayList<>();
 		tags.add(-1);
 		parameterValue.setSelections(tags);
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -325,7 +344,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final List<Integer> tags = new ArrayList<>();
 		tags.add(8);
 		parameterValue.setSelections(tags);
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -335,7 +354,7 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final List<Integer> tags = new ArrayList<>();
 		parameterValue.setSelections(tags);
 		parameterValue.setText("ignore but dirty");
-		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue));
+		Assertions.assertThrows(ValidationJsonException.class, () -> resource.createInternal(parameterValue, "service:bt:jira:6"));
 	}
 
 	@Test
@@ -934,5 +953,304 @@ class ParameterValueResourceTest extends AbstractAppTest {
 		final var e = Assertions.assertThrows(ValidationJsonException.class,
 				() -> resource.toCheckParameters("service:bt:jira:6", values));
 		Assertions.assertEquals("Pattern", e.getErrors().get("c_17").getFirst().get("rule"));
+	}
+
+	// External values
+
+	private static final String PASSWORD = "service:bt:jira:password";
+	private static final String JIRA_SECRET = "secret/data/ligoj/" + PASSWORD;
+
+	private ParameterValueCreateVo external(final String parameter, final String reference) {
+		final var vo = value(parameter, reference);
+		vo.setExternal(ParameterValue.EXTERNAL_MASTER);
+		return vo;
+	}
+
+	private Node jira6() {
+		return em.find(Node.class, "service:bt:jira:6");
+	}
+
+	private ParameterValue getStored(final String node, final String parameter) {
+		em.flush();
+		em.clear();
+		return repository.getParameterValues(node).stream()
+				.filter(v -> v.getParameter().getId().equals(parameter) && node.equals(v.getNode().getId())).findFirst()
+				.orElse(null);
+	}
+
+	private void assertExternalRule(final ParameterValueCreateVo vo, final String rule) {
+		final var list = List.of(vo);
+		final var node = jira6();
+		MatcherUtil.assertThrows(Assertions.assertThrows(ValidationJsonException.class, () -> resource.update(list, node)),
+				vo.getParameter(), rule);
+	}
+
+	@Test
+	void createExternal() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		resource.update(List.of(external(PASSWORD, JIRA_SECRET + "#pwd")), jira6());
+		final var entity = getStored("service:bt:jira:6", PASSWORD);
+		Assertions.assertEquals(JIRA_SECRET + "#pwd", entity.getData());
+		Assertions.assertEquals("master", entity.getExternal());
+	}
+
+	@Test
+	void createExternalNode() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		final var node = new Node();
+		node.setId("service:bt:jira:8");
+		node.setName("Jira 8");
+		node.setRefined(em.find(Node.class, "service:bt:jira"));
+		em.persist(node);
+		resource.create(List.of(external(PASSWORD, JIRA_SECRET)), node);
+		final var entity = getStored("service:bt:jira:8", PASSWORD);
+		Assertions.assertEquals(JIRA_SECRET, entity.getData());
+		Assertions.assertEquals("master", entity.getExternal());
+	}
+
+	@Test
+	void createExternalSubscription() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		final var subscription = em.createQuery("FROM Subscription WHERE node.id = 'service:bt:jira:6'", Subscription.class)
+				.getResultList().getFirst();
+		final var vo = external(PASSWORD, "secret/data/ligoj/service:build:jenkins");
+		final var list = List.of(vo);
+		MatcherUtil.assertThrows(Assertions.assertThrows(ValidationJsonException.class,
+				() -> resource.create(list, subscription)), PASSWORD, "external-scope");
+		resource.create(List.of(external(PASSWORD, JIRA_SECRET + "/" + subscription.getId())), subscription);
+		em.flush();
+		em.clear();
+		final var entity = repository.findAllBy("subscription.id", subscription.getId()).stream()
+				.filter(v -> v.getParameter().getId().equals(PASSWORD)).findFirst().orElseThrow();
+		Assertions.assertEquals("master", entity.getExternal());
+	}
+
+	@Test
+	void createExternalSource() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		final var vo = external(PASSWORD, JIRA_SECRET);
+		vo.setExternal("other");
+		assertExternalRule(vo, "external-source");
+	}
+
+	@Test
+	void createExternalType() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		assertExternalRule(external("service:bt:jira:project", JIRA_SECRET), "external-type");
+	}
+
+	@Test
+	void createExternalRefused() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		parameterRepository.findOneExpected(PASSWORD).setAvailableForExternal(false);
+		assertExternalRule(external(PASSWORD, JIRA_SECRET), "not-available-for-external");
+	}
+
+	@Test
+	void createExternalNotConfigured() {
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		Mockito.doReturn(false).when(store).isEnabled();
+		assertExternalRule(external(PASSWORD, JIRA_SECRET), "external-not-configured");
+	}
+
+	@Test
+	void createExternalScope() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		assertExternalRule(external(PASSWORD, "secret/data/ligoj/service:build:jenkins"), "external-scope");
+	}
+
+	@Test
+	void createExternalIgnoresPattern() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		resource.update(List.of(external("c_17", "secret/data/ligoj/c_17#c")), jira6());
+		Assertions.assertEquals("secret/data/ligoj/c_17#c", getStored("service:bt:jira:6", "c_17").getData());
+	}
+
+	@Test
+	void updateUntouchedExternal() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		resource.update(List.of(external(PASSWORD, JIRA_SECRET)), jira6());
+		final var untouched = value(PASSWORD, null);
+		untouched.setUntouched(true);
+		resource.update(List.of(untouched), jira6());
+		final var entity = getStored("service:bt:jira:6", PASSWORD);
+		Assertions.assertEquals(JIRA_SECRET, entity.getData());
+		Assertions.assertEquals("master", entity.getExternal());
+	}
+
+	@Test
+	void updateExternalToStored() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		resource.update(List.of(external(PASSWORD, JIRA_SECRET)), jira6());
+		resource.update(List.of(value(PASSWORD, "stored")), jira6());
+		final var entity = getStored("service:bt:jira:6", PASSWORD);
+		Assertions.assertNull(entity.getExternal());
+		Assertions.assertEquals("stored", encryptor.decrypt(entity.getData()));
+	}
+
+	@Test
+	void getNodeParametersExternal() {
+		ExternalSecretResolverTest.mockStore(resolver);
+		resource.update(List.of(external(PASSWORD, JIRA_SECRET)), jira6());
+		// An encrypted reference is shown decrypted
+		final var stored = getStored("service:bt:jira:6", PASSWORD);
+		stored.setData(encryptor.encrypt(JIRA_SECRET));
+		em.merge(stored);
+		em.flush();
+		for (final var values : List.of(resource.getNodeParameters("service:bt:jira:6", SubscriptionMode.LINK),
+				resource.getNodeParametersSecured("service:bt:jira:6", SubscriptionMode.LINK))) {
+			final var vo = values.stream().filter(v -> v.getParameter().getId().equals(PASSWORD)).findFirst().orElseThrow();
+			Assertions.assertEquals(JIRA_SECRET, vo.getText());
+			Assertions.assertEquals("master", vo.getExternal());
+			Assertions.assertEquals(JIRA_SECRET, vo.getParameter().getExternalPrefix());
+		}
+	}
+
+	// Resolution of external values
+
+	/**
+	 * Store an external value of a node, replacing the existing one.
+	 */
+	private ParameterValue setExternal(final String node, final String parameter, final String data) {
+		final var value = repository.getParameterValues(node).stream()
+				.filter(v -> node.equals(v.getNode().getId()) && v.getParameter().getId().equals(parameter)).findFirst()
+				.orElseGet(() -> {
+					final var created = new ParameterValue();
+					created.setNode(em.find(Node.class, node));
+					created.setParameter(em.find(Parameter.class, parameter));
+					return created;
+				});
+		value.setData(data);
+		value.setExternal(ParameterValue.EXTERNAL_MASTER);
+		return repository.saveAndFlush(value);
+	}
+
+	private int jira6Subscription() {
+		return em.createQuery("SELECT id FROM Subscription WHERE node.id = 'service:bt:jira:6'", Integer.class)
+				.getResultList().getFirst();
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, ParameterData> getCached(final String cache, final Object key) {
+		return (Map<String, ParameterData>) cacheManager.getCache(cache).get(key).get();
+	}
+
+	@Test
+	void getSubscriptionParametersExternal() {
+		clearAllCache();
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		Mockito.doReturn("resolved").when(store).read(JIRA_SECRET, "password");
+		setExternal("service:bt:jira:6", PASSWORD, JIRA_SECRET + "#password");
+		final var subscription = jira6Subscription();
+		final var parameters = resource.getSubscriptionParameters(subscription);
+		Assertions.assertEquals("resolved", parameters.get(PASSWORD));
+		Assertions.assertEquals("http://localhost:8120", parameters.get("service:bt:jira:url"));
+		Assertions.assertEquals(new ParameterData(JIRA_SECRET + "#password", "master", "service:bt:jira:6"),
+				getCached("subscription-parameters", subscription).get(PASSWORD));
+		Assertions.assertEquals(new ParameterData("http://localhost:8120", null, null),
+				getCached("subscription-parameters", subscription).get("service:bt:jira:url"));
+	}
+
+	@Test
+	void getNodeParametersExternalResolved() {
+		clearAllCache();
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		Mockito.doReturn("resolved").when(store).read(JIRA_SECRET, "password");
+		setExternal("service:bt:jira:6", PASSWORD, JIRA_SECRET);
+		Assertions.assertEquals("resolved", resource.getNodeParameters("service:bt:jira:6").get(PASSWORD));
+		Assertions.assertEquals(new ParameterData(JIRA_SECRET, "master", "service:bt:jira:6"),
+				getCached("node-parameters", "service:bt:jira:6").get(PASSWORD));
+	}
+
+	@Test
+	void getParametersInheritedContext() {
+		clearAllCache();
+		// Valid for the holding node "service:bt", not for the instance "service:bt:jira:6"
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		Mockito.doReturn("inherited").when(store).read("secret/data/ligoj/c_17", "c");
+		setExternal("service:bt", "c_17", "secret/data/ligoj/c_17#c");
+		Assertions.assertEquals("inherited", resource.getNodeParameters("service:bt:jira:6").get("c_17"));
+		Assertions.assertEquals("inherited", resource.getSubscriptionParameters(jira6Subscription()).get("c_17"));
+		Assertions.assertEquals("service:bt", getCached("node-parameters", "service:bt:jira:6").get("c_17").context());
+	}
+
+	@Test
+	void encryptedReference() {
+		clearAllCache();
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		Mockito.doReturn("resolved").when(store).read(JIRA_SECRET, "password");
+		setExternal("service:bt:jira:6", PASSWORD, encryptor.encrypt(JIRA_SECRET));
+		Assertions.assertEquals("resolved", resource.getNodeParameters("service:bt:jira:6").get(PASSWORD));
+		Assertions.assertEquals("resolved", resource.toValue(setExternal("service:bt:jira:6", PASSWORD, encryptor.encrypt(JIRA_SECRET))));
+	}
+
+	@Test
+	void toValue() {
+		final var value = setExternal("service:bt:jira:6", PASSWORD, "  ");
+		value.setExternal(null);
+		Assertions.assertNull(resource.toValue(value));
+		value.setData(encryptor.encrypt("plain"));
+		Assertions.assertEquals("plain", resource.toValue(value));
+	}
+
+	@Test
+	void getNodeParametersExternalFailure() {
+		clearAllCache();
+		ExternalSecretResolverTest.mockStore(resolver);
+		setExternal("service:bt:jira:6", PASSWORD, "secret/data/ligoj/service:build:jenkins");
+		final var e = Assertions.assertThrows(BusinessException.class, () -> resource.getNodeParameters("service:bt:jira:6"));
+		Assertions.assertEquals("external-scope", e.getMessage());
+		// The stored data is still cached
+		Assertions.assertNotNull(getCached("node-parameters", "service:bt:jira:6"));
+	}
+
+	@Test
+	void toCheckParametersExternal() {
+		final var store = ExternalSecretResolverTest.mockStore(resolver);
+		Mockito.doReturn("form").when(store).read(JIRA_SECRET + "/form", "password");
+		Mockito.doReturn("stored").when(store).read(JIRA_SECRET, "password");
+		Mockito.doReturn("inherited").when(store).read("secret/data/ligoj/c_17", "c");
+		setExternal("service:bt", "c_17", "secret/data/ligoj/c_17#c");
+
+		// Form reference
+		var result = resource.toCheckParameters("service:bt:jira:6", List.of(external(PASSWORD, JIRA_SECRET + "/form")));
+		Assertions.assertEquals("form", result.get(PASSWORD));
+		Assertions.assertEquals("inherited", result.get("c_17"));
+
+		// Stored reference, untouched
+		setExternal("service:bt:jira:6", PASSWORD, JIRA_SECRET);
+		final var untouched = value(PASSWORD, null);
+		untouched.setUntouched(true);
+		result = resource.toCheckParameters("service:bt:jira:6", List.of(untouched));
+		Assertions.assertEquals("stored", result.get(PASSWORD));
+
+		// Out of scope form reference
+		final var list = List.of(external(PASSWORD, "secret/data/ligoj/service:build:jenkins"));
+		MatcherUtil.assertThrows(Assertions.assertThrows(ValidationJsonException.class,
+				() -> resource.toCheckParameters("service:bt:jira:6", list)), PASSWORD, "external-scope");
+	}
+
+	@Test
+	void viewersNeverSeeExternal() {
+		final var url = "service:bt:jira:url";
+		final var external = setExternal("service:bt:jira:6", url, JIRA_SECRET + "#url");
+		final var subscription = jira6Subscription();
+		final var subscriptionValue = repository.findAllBy("subscription.id", subscription).getFirst();
+		subscriptionValue.setExternal(ParameterValue.EXTERNAL_MASTER);
+		repository.saveAndFlush(subscriptionValue);
+		final var hidden = List.of(external.getId(), subscriptionValue.getId());
+
+		Assertions.assertFalse(resource.getNonSecuredSubscriptionParameters(subscription).containsKey(url));
+		Assertions.assertFalse(resource.getNonSecuredSubscriptionParameters(subscription)
+				.containsKey(subscriptionValue.getParameter().getId()));
+		final var project = em.find(Subscription.class, subscription).getProject().getId();
+		Assertions.assertTrue(subscriptionRepository.findAllWithValuesSecureByProject(project).stream()
+				.noneMatch(r -> hidden.contains(((ParameterValue) r[1]).getId())));
+		Assertions.assertTrue(subscriptionRepository.findAllWithValuesSecureByNode("service:bt:jira:6").stream()
+				.noneMatch(r -> hidden.contains(((ParameterValue) r[1]).getId())));
+		Assertions.assertTrue(nodeRepository.findAllWithValuesSecure().stream()
+				.noneMatch(r -> r[1] != null && hidden.contains(((ParameterValue) r[1]).getId())));
+		Assertions.assertTrue(resource.findAll(project, subscriptionValue.getParameter().getId(), "service:bt:jira:6",
+				subscriptionValue.getData()).isEmpty());
 	}
 }

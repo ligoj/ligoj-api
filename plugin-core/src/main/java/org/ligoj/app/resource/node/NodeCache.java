@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import javax.cache.expiry.Duration;
 
 import static java.util.concurrent.TimeUnit.HOURS;
+import static java.util.concurrent.TimeUnit.MINUTES;
 
 /**
  * Nodes data cache configurations.
@@ -33,6 +34,8 @@ public class NodeCache implements CacheManagerAware {
 		tokens.setEvictionConfig(new EvictionConfig());
 		cacheManager.createCache("curl-tokens", tokens);
 		cacheManager.createCache("subscription-parameters", configurer.newCacheConfig("subscription-parameters", new Duration(HOURS, 1)));
+		// Resolved external secrets: short staleness after a rotation
+		cacheManager.createCache(ExternalSecretResolver.CACHE, configurer.newCacheConfig(ExternalSecretResolver.CACHE, new Duration(MINUTES, 5)));
 
 		// Lock of the scheduled health checks: a single cluster member runs each of them
 		cacheManager.createCache(NodeResource.HEALTH_LOCK_CACHE, configurer.newCacheConfig(NodeResource.HEALTH_LOCK_CACHE, new Duration(HOURS, 1)));

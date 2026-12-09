@@ -54,4 +54,10 @@ public class BasicParameterValueVo extends AuditedBean<SimpleUserOrg, Integer> {
 	 */
 	private Date date;
 
+	/**
+	 * Source of an external value: <code>null</code> for a value, <code>master</code> when {@link #text} is the
+	 * reference of a secret read through the connection of the master password.
+	 */
+	private String external;
+
 }

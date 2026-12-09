@@ -86,6 +86,12 @@ public class ParameterValueResource {
 	@Autowired
 	private CacheManager cacheManager;
 
+	@Autowired
+	private ExternalSecretResolver resolver;
+
+	@Autowired
+	private ParameterValueResource self;
+
 	/**
 	 * A checker configuration to check a value against the contract of the parameter.
 	 */
@@ -206,7 +212,7 @@ public class ParameterValueResource {
 				.collect(Collectors.toMap(v -> v.getParameter().getId(), Function.identity()));
 
 		// Build the target parameter values
-		final var newParam = values.stream().map(v -> saveOrUpdate(oldMap, v))
+		final var newParam = values.stream().map(v -> saveOrUpdate(oldMap, v, node.getId()))
 				.filter(Objects::nonNull)
 				.map(v -> {
 					v.setNode(node);
@@ -230,7 +236,7 @@ public class ParameterValueResource {
 	 */
 	public void create(final List<ParameterValueCreateVo> values, final Subscription subscription) {
 		checkAvailability(values, true);
-		create(values, v -> v.setSubscription(subscription));
+		create(values, subscription.getNode().getId(), v -> v.setSubscription(subscription));
 		evict("subscription-parameters", subscription);
 	}
 
@@ -242,7 +248,7 @@ public class ParameterValueResource {
 	 */
 	public void create(final List<ParameterValueCreateVo> values, final Node node) {
 		checkAvailability(values, false);
-		create(values, v -> v.setNode(node));
+		create(values, node.getId(), v -> v.setNode(node));
 		evict("node-parameters", node);
 	}
 
@@ -271,9 +277,10 @@ public class ParameterValueResource {
 		}
 	}
 
-	private void create(final List<ParameterValueCreateVo> values, final Consumer<ParameterValue> preSave) {
+	private void create(final List<ParameterValueCreateVo> values, final String context,
+			final Consumer<ParameterValue> preSave) {
 		// Persist each not blank parameter
-		values.stream().map(this::createInternal).filter(Objects::nonNull).forEach(v -> {
+		values.stream().map(v -> createInternal(v, context)).filter(Objects::nonNull).forEach(v -> {
 			// Link this value to the subscription
 			preSave.accept(v);
 			repository.saveAndFlush(v);
@@ -310,22 +317,13 @@ public class ParameterValueResource {
 	/**
 	 * Check transition and convert to ParameterValue.
 	 *
-	 * @param vo new {@link ParameterValueCreateVo} to persist.
+	 * @param vo      new {@link ParameterValueCreateVo} to persist.
+	 * @param context The node holding the value, or the subscribed node: the scope of an external value.
 	 * @return corresponding entity.
 	 */
-	protected ParameterValue createInternal(final ParameterValueCreateVo vo) {
-		return createInternal(vo, parameterRepository.findOneExpected(vo.getParameter()));
-	}
-
-	/**
-	 * Check transition and convert to entity.
-	 *
-	 * @param vo        new {@link ParameterValueCreateVo} to persist.
-	 * @param parameter The resolved parameter related to the {@link ParameterValue}
-	 * @return corresponding entity.
-	 */
-	private ParameterValue createInternal(final ParameterValueCreateVo vo, final Parameter parameter) {
-		return checkSaveOrUpdate(vo, parameter, new ParameterValue());
+	protected ParameterValue createInternal(final ParameterValueCreateVo vo, final String context) {
+		return checkSaveOrUpdate(vo, parameterRepository.findOneExpected(vo.getParameter()), new ParameterValue(),
+				context);
 	}
 
 	/**
@@ -334,16 +332,16 @@ public class ParameterValueResource {
 	 * @param vo        new {@link ParameterValueCreateVo} to be merged into the entity.
 	 * @param parameter The resolved parameter related to the {@link ParameterValue}
 	 * @param entity    The entity to update.
+	 * @param context   The node holding the value, or the subscribed node: the scope of an external value.
 	 * @return corresponding entity when accepted for update. <code>null</code> when all constraints are checked, but
 	 * the target operation should be a deletion because of the empty value.
 	 */
 	private ParameterValue checkSaveOrUpdate(final ParameterValueCreateVo vo, final Parameter parameter,
-			final ParameterValue entity) {
-		checkConstraints(vo, parameter);
-		checkCompleteness(vo, parameter);
-
+			final ParameterValue entity, final String context) {
+		checkValue(vo, parameter, context);
 		entity.setData(toData(vo));
 		entity.setParameter(parameter);
+		entity.setExternal(vo.getExternal());
 
 		// Handle the target empty data
 		if (StringUtils.isBlank(entity.getData())) {
@@ -351,13 +349,48 @@ public class ParameterValueResource {
 			return null;
 		}
 
-		// Encrypt the data as needed
-		if (parameter.isSecured()) {
+		// Encrypt the data as needed, a reference is not a secret
+		if (parameter.isSecured() && entity.getExternal() == null) {
 			// Data need to be encrypted
 			entity.setData(cryptoHelper.encryptAsNeeded(entity.getData()));
 		}
 
 		return entity;
+	}
+
+	/**
+	 * Check a value against its parameter, or an external value against the rules of the references.
+	 */
+	private void checkValue(final BasicParameterValueVo vo, final Parameter parameter, final String context) {
+		if (vo.getExternal() == null) {
+			checkConstraints(vo, parameter);
+		} else {
+			// The reference replaces the constraints of the value
+			checkExternal(vo, parameter, context);
+		}
+		checkCompleteness(vo, parameter);
+	}
+
+	/**
+	 * Check an external value: a supported source, a text parameter accepting references, a configured secret
+	 * manager, and a reference in the scope of the context node.
+	 */
+	private void checkExternal(final BasicParameterValueVo vo, final Parameter parameter, final String context) {
+		final String rule;
+		if (!ParameterValue.EXTERNAL_MASTER.equals(vo.getExternal())) {
+			rule = "external-source";
+		} else if (parameter.getType() != ParameterType.TEXT) {
+			rule = "external-type";
+		} else if (BooleanUtils.isFalse(parameter.getAvailableForExternal())) {
+			rule = "not-available-for-external";
+		} else if (!resolver.isEnabled()) {
+			rule = "external-not-configured";
+		} else if (resolver.check(vo.getText(), context, parameter.getId()) == null) {
+			rule = "external-scope";
+		} else {
+			return;
+		}
+		throw new ValidationJsonException(parameter.getId(), rule);
 	}
 
 	/**
@@ -390,46 +423,100 @@ public class ParameterValueResource {
 	}
 
 	/**
-	 * Return all parameters values related to the subscription. Secured (encrypted) parameters are decrypted.
+	 * Return all parameters values related to the subscription. Secured (encrypted) parameters are decrypted, external
+	 * values are resolved.
+	 *
+	 * @param subscription The subscription identifier.
+	 * @return all associated parameters values. Key of returned map is the identifier of
+	 * {@link org.ligoj.app.model.Parameter}
+	 * @throws BusinessException When an external value cannot be resolved.
+	 */
+	public Map<String, String> getSubscriptionParameters(final int subscription) {
+		return resolve(self.getSubscriptionParameterData(subscription));
+	}
+
+	/**
+	 * Return all stored parameters values related to the subscription, the result is cached. Secured (encrypted)
+	 * parameters are decrypted, external values are not resolved.
 	 *
 	 * @param subscription The subscription identifier.
 	 * @return all associated parameters values. Key of returned map is the identifier of
 	 * {@link org.ligoj.app.model.Parameter}
 	 */
 	@CacheResult(cacheName = "subscription-parameters")
-	public Map<String, String> getSubscriptionParameters(@CacheKey final int subscription) {
-		return toMapValues(repository.findAllBySubscription(subscription));
+	public Map<String, ParameterData> getSubscriptionParameterData(@CacheKey final int subscription) {
+		return toDataMap(repository.findAllBySubscription(subscription));
 	}
 
 	/**
-	 * Transform {@link List} to {@link Map} where key is the parameter identifier. Secured parameters are decrypted.
+	 * Return the value of a parameter value entity: decrypted as needed, resolved when external.
 	 *
-	 * @param values The parameters list.
-	 * @return the corresponding key/values. Never <code>null</code>.
+	 * @param value The parameter value.
+	 * @return The trimmed value. <code>null</code> when blank.
+	 * @throws BusinessException When an external value cannot be resolved.
 	 */
-	Map<String, String> toMapValues(final List<ParameterValue> values) {
-		final Map<String, String> result = new HashMap<>();
-		for (final var value : values) {
-			String data;
-			if (value.getParameter().isSecured()) {
-				// Value may be encrypted
-				data = cryptoHelper.decryptAsNeeded(value.getData());
-			} else {
-				data = value.getData();
-			}
+	public String toValue(final ParameterValue value) {
+		return Optional.ofNullable(toParameterData(value)).map(d -> resolve(value.getParameter().getId(), d))
+				.orElse(null);
+	}
 
-			// Trim the data to get only the relevant values
-			data = StringUtils.trimToNull(data);
-			if (data != null) {
-				// Non-empty value, can be stored
-				result.put(value.getParameter().getId(), data);
-			}
+	/**
+	 * Return the stored data of a parameter value: decrypted as needed, trimmed, with the context of an external value.
+	 *
+	 * @return The data. <code>null</code> when blank.
+	 */
+	private ParameterData toParameterData(final ParameterValue value) {
+		final var external = value.getExternal();
+		final var data = StringUtils.trimToNull(value.getParameter().isSecured() || external != null
+				? cryptoHelper.decryptAsNeeded(value.getData()) : value.getData());
+		if (data == null || external == null) {
+			return data == null ? null : new ParameterData(data, null, null);
 		}
+		final var holder = value.getNode() == null ? value.getSubscription().getNode() : value.getNode();
+		return new ParameterData(data, external, holder.getId());
+	}
+
+	/**
+	 * Transform {@link List} to {@link Map} of stored data, where key is the parameter identifier. Blank values are
+	 * ignored.
+	 */
+	private Map<String, ParameterData> toDataMap(final List<ParameterValue> values) {
+		final Map<String, ParameterData> result = new HashMap<>();
+		values.forEach(value -> Optional.ofNullable(toParameterData(value))
+				.ifPresent(d -> result.put(value.getParameter().getId(), d)));
 		return result;
 	}
 
+	/**
+	 * Return the values of the given stored data, external values being resolved.
+	 */
+	private Map<String, String> resolve(final Map<String, ParameterData> data) {
+		final Map<String, String> result = new HashMap<>();
+		data.forEach((parameter, value) -> result.put(parameter, resolve(parameter, value)));
+		return result;
+	}
+
+	/**
+	 * Return the value of the given stored data, resolved when external.
+	 */
+	private String resolve(final String parameter, final ParameterData data) {
+		return data.external() == null ? data.value() : resolver.resolve(data.value(), data.context(), parameter);
+	}
+
+	/**
+	 * Transform {@link List} to {@link Map} where key is the parameter identifier. Secured parameters are decrypted,
+	 * external values are resolved, blank values are ignored.
+	 *
+	 * @param values The parameters list.
+	 * @return the corresponding key/values. Never <code>null</code>.
+	 * @throws BusinessException When an external value cannot be resolved.
+	 */
+	Map<String, String> toMapValues(final List<ParameterValue> values) {
+		return resolve(toDataMap(values));
+	}
+
 	private ParameterValue saveOrUpdate(final Map<String, ParameterValue> existing,
-			final ParameterValueCreateVo value) {
+			final ParameterValueCreateVo value, final String context) {
 		if (value.isUntouched()) {
 			// Untouched value, keep the previous value but must exist
 			return Optional.ofNullable(existing.get(value.getParameter())).orElseThrow(
@@ -440,11 +527,11 @@ public class ParameterValueResource {
 		final var entity = existing.get(value.getParameter());
 		if (entity == null) {
 			// Need to parse and recreate the value
-			return createInternal(value);
+			return createInternal(value, context);
 		}
 
 		// Update mode
-		return checkSaveOrUpdate(value, entity.getParameter(), entity);
+		return checkSaveOrUpdate(value, entity.getParameter(), entity, context);
 	}
 
 	/**
@@ -468,17 +555,28 @@ public class ParameterValueResource {
 	}
 
 	/**
-	 * Return the parameter values associated to the given node. Not exposed as web-service, contains secured data. The
-	 * result is cached.
+	 * Return the parameter values associated to the given node. Not exposed as web-service, contains secured data and
+	 * resolved external values.
+	 *
+	 * @param node the node identifier.
+	 * @return the parameters of given node as {@link Map}.
+	 * @throws BusinessException When an external value cannot be resolved.
+	 */
+	public Map<String, String> getNodeParameters(final String node) {
+		return resolve(self.getNodeParameterData(node));
+	}
+
+	/**
+	 * Return the stored parameter values associated to the given node, the result is cached. Not exposed as
+	 * web-service, contains secured data. External values are not resolved.
 	 *
 	 * @param node the node identifier.
 	 * @return the parameters of given node as {@link Map}.
 	 */
 	@org.springframework.transaction.annotation.Transactional(readOnly = true)
 	@CacheResult(cacheName = "node-parameters")
-	public Map<String, String> getNodeParameters(@CacheKey final String node) {
-		// Get parameters of given node
-		return toMapValues(repository.getParameterValues(node));
+	public Map<String, ParameterData> getNodeParameterData(@CacheKey final String node) {
+		return toDataMap(repository.getParameterValues(node));
 	}
 
 	/**
@@ -495,18 +593,18 @@ public class ParameterValueResource {
 		checkAvailability(values.stream().filter(v -> !v.isUntouched()).toList(), false);
 		final var all = repository.getParameterValues(node);
 		final var result = toMapValues(all.stream().filter(v -> !node.equals(v.getNode().getId())).toList());
-		final var stored = toMapValues(all.stream().filter(v -> node.equals(v.getNode().getId())).toList());
+		final var stored = toDataMap(all.stream().filter(v -> node.equals(v.getNode().getId())).toList());
 		for (final var value : values) {
 			final String data;
 			if (value.isUntouched()) {
 				// Untouched value, keep the stored value but must exist, as a save would
-				data = Optional.ofNullable(stored.get(value.getParameter())).orElseThrow(
-						() -> new BusinessException(BusinessException.KEY_UNKNOWN_ID, "parameter", value.getParameter()));
+				data = resolve(value.getParameter(), Optional.ofNullable(stored.get(value.getParameter())).orElseThrow(
+						() -> new BusinessException(BusinessException.KEY_UNKNOWN_ID, "parameter", value.getParameter())));
 			} else {
 				final var parameter = parameterRepository.findOneExpected(value.getParameter());
-				checkConstraints(value, parameter);
-				checkCompleteness(value, parameter);
-				data = toData(value);
+				checkValue(value, parameter, node);
+				data = value.getExternal() == null ? toData(value)
+						: resolver.resolve(toData(value), node, parameter.getId());
 			}
 			// A blank value is deleted by a save
 			if (StringUtils.isNotBlank(data)) {
@@ -576,7 +674,12 @@ public class ParameterValueResource {
 			final var vo = new ParameterNodeVo();
 			vo.setParameter(p);
 			if (values.containsKey(p.getId())) {
-				if (p.isSecured()) {
+				final var value = values.get(p.getId());
+				if (value.getExternal() != null) {
+					// A reference is not a secret, shown as is to the editor
+					vo.setText(cryptoHelper.decryptAsNeeded(value.getData()));
+					vo.setExternal(value.getExternal());
+				} else if (p.isSecured()) {
 					// Value may be an encrypted string
 					if (unsecured) {
 						vo.setText(cryptoHelper.decryptAsNeeded(values.get(p.getId()).getData()));

@@ -292,6 +292,7 @@ public class NodeHelper {
 		// (wizard filter, value-create checks) reads a definitive Boolean.
 		vo.setAvailableForSubscription(!BooleanUtils.isFalse(entity.getAvailableForSubscription()));
 		vo.setAvailableForNode(!BooleanUtils.isFalse(entity.getAvailableForNode()));
+		vo.setAvailableForExternal(!BooleanUtils.isFalse(entity.getAvailableForExternal()));
 		// Deprecation flag: null (legacy rows, plugins not declaring it) means not deprecated
 		vo.setDeprecated(BooleanUtils.isTrue(entity.getDeprecated()));
 		vo.setMode(entity.getMode());
