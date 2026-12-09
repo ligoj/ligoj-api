@@ -284,7 +284,7 @@ class NodeConnectionCheckTest extends AbstractAppTest {
 	}
 
 	@Test
-	void checkConnectionUnsupported() throws Exception {
+	void checkConnectionUnsupported() {
 		// A plug-in checking nothing on the given values, such as one whose status reads the stored configuration of the
 		// node: "not checked", never a false "connection succeeded"
 		final var calls = new ArrayList<String>();
@@ -308,7 +308,7 @@ class NodeConnectionCheckTest extends AbstractAppTest {
 	}
 
 	@Test
-	void checkConnectionGivenValuesStatus() throws Exception {
+	void checkConnectionGivenValuesStatus() {
 		// A plug-in checking the given values with its anonymous status: the check uses it
 		final ToolPlugin checksValues = new ToolPlugin() {
 			@Override

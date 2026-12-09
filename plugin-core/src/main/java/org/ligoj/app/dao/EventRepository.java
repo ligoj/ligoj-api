@@ -97,7 +97,7 @@ public interface EventRepository extends RestRepository<Event, String> {
 	 * @deprecated Visibility checked per subscription row: use {@link #countSubscriptionsEvents()} filtered with
 	 *             {@link NodeRepository#findAllVisibleIds(String)}, as {@code NodeResource#getNodeStatistics()} does.
 	 */
-	@Deprecated
+	@Deprecated(since = "5.0.4")
 	@SuppressWarnings("unused")
 	@Query("SELECT n.id, event.value, count(event) FROM Event event INNER JOIN event.subscription sub LEFT JOIN sub.node n"
 			+ " WHERE event.id = (SELECT MAX(lastEvent.id) FROM Event lastEvent WHERE lastEvent.subscription = sub) AND "

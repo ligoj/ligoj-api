@@ -24,7 +24,7 @@ public interface SubscriptionRepository extends RestRepository<Subscription, Int
 	 * @deprecated All subscriptions are returned, whatever their visibility: use
 	 *             {@link #findAllVisibleLight(String)}.
 	 */
-	@Deprecated
+	@Deprecated(since = "5.0.4")
 	@Query("SELECT s.id, p.id, se.id FROM Subscription s INNER JOIN s.node AS se INNER JOIN s.project AS p")
 	List<Object[]> findAllLight();
 

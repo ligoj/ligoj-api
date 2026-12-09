@@ -22,9 +22,9 @@ import java.util.regex.Pattern;
 public class VersionUtils {
 
 	/**
-	 * Valid version pattern.
+	 * Valid version pattern. The possessive repetition never overflows the stack on a long name.
 	 */
-	private static final Pattern VERSION_PATTERN = Pattern.compile("^\\d+(\\.\\d+)+$");
+	private static final Pattern VERSION_PATTERN = Pattern.compile("^\\d+(?:\\.\\d+)++$");
 
 	/**
 	 * Period before the last release where the other releases are compared.

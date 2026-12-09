@@ -90,7 +90,7 @@ public interface ProjectRepository extends RestRepository<Project, Integer> {
 	 * @deprecated No longer used: {@link SubscriptionRepository#findAllVisibleLight(String)} returns the visible
 	 *             subscriptions with their project.
 	 */
-	@Deprecated
+	@Deprecated(since = "5.0.4")
 	@Query("SELECT p.id, p.name, p.pkey FROM Project AS p WHERE " + VISIBLE_PROJECTS_EXISTS
 			+ " AND EXISTS(SELECT 1 FROM Subscription AS s WHERE s.project.id=p.id)")
 	List<Object[]> findAllHavingSubscription(String user);

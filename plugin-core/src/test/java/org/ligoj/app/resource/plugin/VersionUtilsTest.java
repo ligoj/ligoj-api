@@ -98,6 +98,16 @@ class VersionUtilsTest {
 		}
 	}
 
+	/**
+	 * A very long name is checked without overflowing the stack.
+	 */
+	@Test
+	void isValidVersionLong() {
+		final var name = "1" + ".2".repeat(100_000);
+		Assertions.assertTrue(new VersionUtils().isValidVersion(newVersion(name, "2026-10-05")));
+		Assertions.assertFalse(new VersionUtils().isValidVersion(newVersion(name + "-EAP", "2026-10-05")));
+	}
+
 	@Test
 	void getLatestReleasedVersionName() {
 		final var releasedVersion = new VersionUtils().getLatestReleasedVersionName("https://jira.atlassian.com",

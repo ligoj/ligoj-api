@@ -54,16 +54,17 @@ public class TaskStatusResource {
 
 	private static final String STATUS = "status";
 	private static final String AUTHOR = "author";
+	private static final String START = "start";
 	/**
 	 * DataTables column to ORM/VO property mapping for the task list sort.
 	 */
-	private static final Map<String, String> ORM_MAPPING = Map.of("id", "id", AUTHOR, AUTHOR, "start", "start",
+	private static final Map<String, String> ORM_MAPPING = Map.of("id", "id", AUTHOR, AUTHOR, START, START,
 			"end", "end", STATUS, LongTaskRepository.STATUS_ORDER);
 
 	/**
 	 * Non-string ordered columns: no case-insensitive ordering.
 	 */
-	private static final Set<String> CASE_SENSITIVE_COLUMNS = Set.of("id", "start", "end", STATUS);
+	private static final Set<String> CASE_SENSITIVE_COLUMNS = Set.of("id", START, "end", STATUS);
 
 	@Autowired
 	protected ApplicationContext applicationContext;
@@ -121,7 +122,7 @@ public class TaskStatusResource {
 		// Filtering, sorting and pagination by the database, start date descending by default
 		final var request = paginationJson.getPageRequest(uriInfo, ORM_MAPPING, CASE_SENSITIVE_COLUMNS);
 		final var pageRequest = request.getSort().isSorted() ? request
-				: PageRequest.of(request.getPageNumber(), request.getPageSize(), Sort.by(Sort.Direction.DESC, "start"));
+				: PageRequest.of(request.getPageNumber(), request.getPageSize(), Sort.by(Sort.Direction.DESC, START));
 		final var page = visibleTasks(runner, user, status == null || status == TaskStatus.RUNNING,
 				status == null || status == TaskStatus.SUCCEEDED, status == null || status == TaskStatus.FAILED,
 				pageRequest);

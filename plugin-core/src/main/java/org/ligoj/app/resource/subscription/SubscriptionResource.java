@@ -495,7 +495,7 @@ public class SubscriptionResource extends AbstractLockedResource<Subscription, I
 	 * @deprecated This call stores an event and calls the tool: use {@link #refreshStatusPost(int)}, the same path with
 	 *             <code>POST</code>. Kept until the clients are migrated.
 	 */
-	@Deprecated
+	@Deprecated(since = "5.0.4")
 	@Path("status/{id:\\d+}/refresh")
 	@GET
 	public SubscriptionStatusWithData refreshStatus(@PathParam("id") final int id) {
@@ -525,7 +525,7 @@ public class SubscriptionResource extends AbstractLockedResource<Subscription, I
 	 * @deprecated This call stores events and calls the tools: use {@link #refreshStatusesPost(Set)}, the same path
 	 *             and query parameters with <code>POST</code>. Kept until the clients are migrated.
 	 */
-	@Deprecated
+	@Deprecated(since = "5.0.4")
 	@Path("status/refresh")
 	@GET
 	public Map<Integer, SubscriptionStatusWithData> refreshStatuses(@QueryParam("id") final Set<Integer> ids) {

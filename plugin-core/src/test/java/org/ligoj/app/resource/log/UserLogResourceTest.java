@@ -41,7 +41,8 @@ class UserLogResourceTest extends AbstractAppTest {
 	void findAllNotAdmin() {
 		// Checked in code: the method security may not be enabled by the application
 		initSpringSecurityContext("alice");
-		Assertions.assertThrows(AccessDeniedException.class, () -> resource.findAll(newUriInfo(), null, null));
+		final var uriInfo = newUriInfo();
+		Assertions.assertThrows(AccessDeniedException.class, () -> resource.findAll(uriInfo, null, null));
 	}
 
 	@Test

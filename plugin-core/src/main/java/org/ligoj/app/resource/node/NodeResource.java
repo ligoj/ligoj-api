@@ -395,7 +395,7 @@ public class NodeResource extends AbstractLockedResource<Node, String> {
 		try {
 			return type.getMethod("checkConnection", String.class, Map.class).getDeclaringClass() != ToolPlugin.class
 					|| type.getMethod("checkStatus", Map.class).getDeclaringClass() != ToolPlugin.class;
-		} catch (final NoSuchMethodException e) {
+		} catch (final NoSuchMethodException _) {
 			// Not a tool plug-in of this API
 			return false;
 		}

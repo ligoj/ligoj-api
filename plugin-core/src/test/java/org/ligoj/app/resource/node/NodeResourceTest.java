@@ -89,8 +89,16 @@ class NodeResourceTest extends AbstractAppTest {
 	}
 
 	@BeforeEach
-	@AfterEach
 	void cleanNodeCache() {
+		super.clearAllCache();
+	}
+
+	/**
+	 * Restore the OpenBao store a test replaced, then clear the caches it may have filled.
+	 */
+	@AfterEach
+	void restoreStore() {
+		ExternalSecretResolverTest.restoreStore(resolver);
 		super.clearAllCache();
 	}
 
@@ -1777,11 +1785,6 @@ class NodeResourceTest extends AbstractAppTest {
 
 	@Autowired
 	private ExternalSecretResolver resolver;
-
-	@AfterEach
-	void restoreStore() {
-		ExternalSecretResolverTest.restoreStore(resolver);
-	}
 
 	/**
 	 * Store a value, replacing the existing one of the same parameter and holder.

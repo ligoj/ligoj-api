@@ -91,7 +91,7 @@ public interface NodeRepository extends RestRepository<Node, String> {
 	 * @deprecated Visibility checked per subscription row: use {@link #countNodeSubscriptions()} filtered with
 	 *             {@link #findAllVisibleIds(String)}.
 	 */
-	@Deprecated
+	@Deprecated(since = "5.0.4")
 	@Query("SELECT n.id, count(sub) FROM Subscription sub INNER JOIN sub.node n WHERE " + VISIBLE_NODES
 			+ " GROUP BY n.id")
 	List<Object[]> countNodeSubscriptions(String user);
