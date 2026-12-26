@@ -40,10 +40,20 @@ public interface ProjectRepository extends RestRepository<Project, Integer> {
 			+ " OR visibleProject(p.teamLeader, cg.description, :user) = true)";
 
 	/**
-	 * Same as {@link #VISIBLE_PROJECTS}, without joining the groups of the project: the visibility is evaluated once
-	 * per project instead of once per joined group row. A project without group is visible by its team leader.
+	 * Same as {@link #VISIBLE_PROJECTS}, without joining the groups of the project: the DNs granting the visibility to
+	 * the user are computed once per query, not once per project. A project without group is visible by its team
+	 * leader. Used by {@link #findAllLight(String, String, Pageable)} and its count,
+	 * {@link #findAllHavingSubscription(String)}, {@link SubscriptionRepository#findAllVisibleLight(String)} and the
+	 * long task subscription queries.
 	 */
-	String VISIBLE_PROJECTS_EXISTS = "(" + SystemUser.IS_ADMIN + " OR p.teamLeader = :user"
+	String VISIBLE_PROJECTS_EXISTS = "(" + SystemUser.IS_ADMIN + " OR p.teamLeader = :user OR visibleProjectId(p.id, :user) = true)";
+
+	/**
+	 * Same as {@link #VISIBLE_PROJECTS_EXISTS}, evaluated project by project: faster when the projects are already
+	 * narrowed by identifier, as the set-based form computes all the projects visible by the user first. Used by
+	 * {@link SubscriptionRepository#findAllVisible(java.util.Collection, String)}.
+	 */
+	String VISIBLE_PROJECTS_EXISTS_ROW = "(" + SystemUser.IS_ADMIN + " OR p.teamLeader = :user"
 			+ " OR EXISTS(SELECT 1 FROM CacheProjectGroup AS cpg INNER JOIN cpg.group AS cg WHERE cpg.project = p"
 			+ "   AND visibleProject(p.teamLeader, cg.description, :user) = true))";
 

@@ -50,6 +50,21 @@ public class SecuritySpringDataListener implements AfterJpaBeforeSpringDataListe
 	private static final String IS_TEAM_LEADER_ID = "$exists $pj WHERE team_leader=$user AND id=$project $end OR ";
 	private static final String IS_TEAM_LEADER_PK = "$exists $pj WHERE team_leader=$user AND pkey=$pkey $end OR ";
 
+	/**
+	 * Row identifier argument of the set-based functions.
+	 */
+	private static final String ID_ARG = "$id";
+
+	/**
+	 * DNs of the groups of the user: a row DN equal to one of them or under one of them is visible.
+	 */
+	private static final String MEMBER_DNS = "SELECT s_mg.description AS dn FROM $cm AS s_m INNER JOIN $cg AS s_mg ON (s_mg.id=s_m.$q(group)) WHERE s_m.$q(user)=$user";
+
+	/**
+	 * DN of the company of the user: a row DN equal to it or under it is visible.
+	 */
+	private static final String COMPANY_DN = "SELECT s_uc.description AS dn FROM $cu AS s_u INNER JOIN $cc AS s_uc ON (s_uc.id=s_u.company) WHERE s_u.id=$user";
+
 	private final Dialect dialect;
 
 	private final LocalContainerEntityManagerFactoryBean emf;
@@ -105,6 +120,51 @@ public class SecuritySpringDataListener implements AfterJpaBeforeSpringDataListe
 		// Member of a project : team leader or member of any group of this project identifier
 		registerFunction(
 				new DnFunction("inProject", List.of(USER_ARG, "$project"), IS_TEAM_LEADER_ID + IN_PROJECT, null));
+
+		// Set-based forms on the row identifier: the granting DNs of the user are computed once per query
+		final var visible = MEMBER_DNS + " UNION ALL " + delegatedDns(null);
+		registerFunction(new DnFunction("visibleGroupId", List.of(ID_ARG, USER_ARG), granted("$cg", visible), null));
+		registerFunction(new DnFunction("writeGroupId", List.of(ID_ARG, USER_ARG), granted("$cg", delegatedDns("can_write")), null));
+		registerFunction(new DnFunction("adminGroupId", List.of(ID_ARG, USER_ARG), granted("$cg", delegatedDns("can_admin")), null));
+		registerFunction(new DnFunction("visibleCompanyId", List.of(ID_ARG, USER_ARG),
+				granted("$cc", COMPANY_DN + " UNION ALL " + delegatedDns(null)), null));
+		registerFunction(new DnFunction("writeCompanyId", List.of(ID_ARG, USER_ARG), granted("$cc", delegatedDns("can_write")), null));
+		registerFunction(new DnFunction("adminCompanyId", List.of(ID_ARG, USER_ARG), granted("$cc", delegatedDns("can_admin")), null));
+
+		// Project having a visible group, the team leader condition stays in the query
+		registerFunction(new DnFunction("visibleProjectId", List.of(ID_ARG, USER_ARG), ID_ARG
+				+ " IN (SELECT s_pg.project FROM $cpg AS s_pg INNER JOIN $cg AS s_x ON (s_x.id=s_pg.$q(group)) INNER JOIN ("
+				+ visible + ") AS s_gr ON ($parent_dn(s_gr.dn,s_x.description)))", null));
+	}
+
+	/**
+	 * Return the DNs of the delegates assigned to the user: as user, through one of his groups or a parent group, or
+	 * through his company or a parent company.
+	 *
+	 * @param access Optional access flag column the delegates must have: <code>can_write</code> or
+	 *               <code>can_admin</code>.
+	 * @return The SQL selecting the <code>dn</code> column of the assigned delegates.
+	 */
+	private static String delegatedDns(final String access) {
+		final var filter = access == null ? "" : " AND s_d." + access + " IS true";
+		return "SELECT s_d.dn FROM $do AS s_d WHERE s_d.receiver_type='USER' AND s_d.receiver=$user" + filter
+				+ " UNION ALL SELECT s_d.dn FROM $do AS s_d WHERE s_d.receiver_type='GROUP'" + filter
+				+ " AND $exists $cm AS s_dm INNER JOIN $cg AS s_dg ON (s_dg.id=s_dm.$q(group)) WHERE s_dm.$q(user)=$user AND ($parent_dn(s_d.receiver_dn,s_dg.description)) $end"
+				+ " UNION ALL SELECT s_d.dn FROM $do AS s_d WHERE s_d.receiver_type='COMPANY'" + filter
+				+ " AND $exists $cu AS s_du INNER JOIN $cc AS s_dc ON (s_dc.id=s_du.company) WHERE s_du.id=$user AND ($parent_dn(s_d.receiver_dn,s_dc.description)) $end";
+	}
+
+	/**
+	 * Return the condition matching the row identifiers of a table having a DN equal to a granting DN or under it.
+	 * The granting DNs take no column of the outer query, so the database computes them once.
+	 *
+	 * @param table    The table alias of the rows: <code>$cg</code> or <code>$cc</code>.
+	 * @param granting The SQL selecting the granting DNs in a <code>dn</code> column.
+	 * @return The SQL condition on the row identifier argument.
+	 */
+	private static String granted(final String table, final String granting) {
+		return ID_ARG + " IN (SELECT s_x.id FROM " + table + " AS s_x INNER JOIN (" + granting
+				+ ") AS s_gr ON ($parent_dn(s_gr.dn,s_x.description)))";
 	}
 
 	private void registerFunction(final DnFunction sqlFunction) {

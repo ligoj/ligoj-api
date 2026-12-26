@@ -27,6 +27,12 @@
 			<version>5.0.8-SNAPSHOT</version>
 			<scope>test</scope>
 		</dependency>
+		<dependency>
+			<!-- PostgreSQL visibility bench only, see src/test/bench/visibility -->
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 	<build>
 		<resources>

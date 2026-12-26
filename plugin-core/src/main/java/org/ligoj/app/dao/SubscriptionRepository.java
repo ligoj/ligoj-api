@@ -37,7 +37,7 @@ public interface SubscriptionRepository extends RestRepository<Subscription, Int
 	 * @return The visible subscriptions among the given ones.
 	 */
 	@Query("SELECT s FROM Subscription s INNER JOIN FETCH s.node INNER JOIN FETCH s.project AS p WHERE s.id IN :ids AND "
-			+ ProjectRepository.VISIBLE_PROJECTS_EXISTS)
+			+ ProjectRepository.VISIBLE_PROJECTS_EXISTS_ROW)
 	List<Subscription> findAllVisible(Collection<Integer> ids, String user);
 
 	/**

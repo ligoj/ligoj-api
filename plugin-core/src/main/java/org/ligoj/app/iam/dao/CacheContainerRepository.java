@@ -6,14 +6,34 @@ package org.ligoj.app.iam.dao;
 import java.util.List;
 
 import org.ligoj.app.iam.model.CacheContainer;
-import org.ligoj.bootstrap.model.system.SystemUser;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.NoRepositoryBean;
 
 /**
- * {@link CacheContainer} base repository
+ * {@link CacheContainer} base repository, the security filtered queries shared by the cached containers: groups and
+ * companies.
+ * <p>
+ * Implementor contract: this interface declares no query. Each sub-interface overrides every method with a
+ * <code>@Query</code> on its own entity, aliased <code>l</code>, and binds the <code>:user</code> parameter, and also
+ * <code>:criteria</code> and <code>:id</code> when the method takes them. Without it, Spring Data tries to derive a
+ * query from the method name, and the application fails at startup. {@link CacheGroupRepository} and
+ * {@link CacheCompanyRepository} are the implementations.
+ * <p>
+ * Each query keeps the rows the user can access, and every row for an administrator:
+ * <ul>
+ * <li>Visible: the row is a container of the user, or is under it: a sub-group of one of his groups, or his company
+ * and its sub-companies. A delegation to the user also makes visible its DN and the rows under it.</li>
+ * <li>Writable: only brought by a delegation with <code>can_write</code>.</li>
+ * <li>Administered: only brought by a delegation with <code>can_admin</code>.</li>
+ * </ul>
+ * A delegation reaches the user as receiver, through one of his groups or a parent group, or through his company or
+ * a parent company.
+ * <p>
+ * The list and page queries use the set-based SQL functions on the row identifier, such as
+ * <code>visibleGroupId(l.id,:user)</code>: the user's granting DNs are computed once per query. The single row
+ * lookup {@link #findById(String, String)} uses the per-row SQL functions on the row DN, such as
+ * <code>visibleGroup(l.description,:user)</code>, which are faster when only one row is checked.
  *
  * @param <C> Cache container type.
  */
@@ -22,17 +42,8 @@ import org.springframework.data.repository.NoRepositoryBean;
 public interface CacheContainerRepository<C extends CacheContainer> {
 
 	/**
-	 * Filter to determine the company is writable : brought only by a delegate.
-	 */
-	String WRITABLE_RESOURCE = "(" + SystemUser.IS_ADMIN + " OR writedn(l.description,:user)=true)";
-
-	/**
-	 * Filter to determine the group is administered : brought only by a delegate.
-	 */
-	String ADMIN_RESOURCE = "(" + SystemUser.IS_ADMIN + " OR admindn(l.description,:user)=true)";
-
-	/**
-	 * All visible containers regarding the security, and the criteria.
+	 * All visible containers regarding the security, and the criteria. Implementors declare the query, see the
+	 * interface documentation.
 	 *
 	 * @param user     The user requesting the operation.
 	 * @param criteria Optional criteria.
@@ -43,7 +54,7 @@ public interface CacheContainerRepository<C extends CacheContainer> {
 	Page<C> findAll(String user, String criteria, Pageable page);
 
 	/**
-	 * All visible containers regarding the security.
+	 * All visible containers regarding the security. Implementors declare the query, see the interface documentation.
 	 *
 	 * @param user The user requesting the operation.
 	 * @return The visible items.
@@ -52,7 +63,8 @@ public interface CacheContainerRepository<C extends CacheContainer> {
 	List<C> findAll(String user);
 
 	/**
-	 * All visible containers regarding the security with write access, and the criteria.
+	 * All visible containers regarding the security with write access, and the criteria. Implementors declare the
+	 * query, see the interface documentation.
 	 *
 	 * @param user     The user requesting the operation.
 	 * @param criteria Optional criteria.
@@ -60,22 +72,21 @@ public interface CacheContainerRepository<C extends CacheContainer> {
 	 * @return The pagination result.
 	 */
 	@SuppressWarnings("unused")
-	@Query("FROM #{#entityName} l WHERE (UPPER(cast(id as string)) LIKE UPPER(CONCAT(CONCAT('%',:criteria),'%'))) AND "
-			+ WRITABLE_RESOURCE)
 	Page<C> findAllWrite(String user, String criteria, Pageable page);
 
 	/**
-	 * All visible containers regarding the security with write access.
+	 * All visible containers regarding the security with write access. Implementors declare the query, see the
+	 * interface documentation.
 	 *
 	 * @param user The user requesting the operation.
 	 * @return The visible items.
 	 */
 	@SuppressWarnings("unused")
-	@Query("FROM #{#entityName} l WHERE " + WRITABLE_RESOURCE)
 	List<C> findAllWrite(String user);
 
 	/**
-	 * All visible containers regarding the security with administration access, and the criteria.
+	 * All visible containers regarding the security with administration access, and the criteria. Implementors declare
+	 * the query, see the interface documentation.
 	 *
 	 * @param user     The user requesting the operation.
 	 * @param criteria Optional criteria.
@@ -83,22 +94,21 @@ public interface CacheContainerRepository<C extends CacheContainer> {
 	 * @return The pagination result.
 	 */
 	@SuppressWarnings("unused")
-	@Query("FROM #{#entityName} l WHERE (UPPER(cast(id as string)) LIKE UPPER(CONCAT(CONCAT('%',:criteria),'%'))) AND "
-			+ ADMIN_RESOURCE)
 	Page<C> findAllAdmin(String user, String criteria, Pageable page);
 
 	/**
-	 * All visible containers regarding the security with administration access.
+	 * All visible containers regarding the security with administration access. Implementors declare the query, see
+	 * the interface documentation.
 	 *
 	 * @param user The user requesting the operation.
 	 * @return The visible items.
 	 */
 	@SuppressWarnings("unused")
-	@Query("FROM #{#entityName} l WHERE " + ADMIN_RESOURCE)
 	List<C> findAllAdmin(String user);
 
 	/**
-	 * Return a container matching to the given identifier and also visible by the given user.
+	 * Return a container matching to the given identifier and also visible by the given user. Implementors declare the
+	 * query with the per-row SQL function, see the interface documentation.
 	 *
 	 * @param user The user requesting the operation.
 	 * @param id   The container's identifier to find.
