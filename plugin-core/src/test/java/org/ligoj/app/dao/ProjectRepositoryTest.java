@@ -7,9 +7,9 @@ import jakarta.transaction.Transactional;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.ligoj.app.model.Project;
 import org.ligoj.app.resource.AbstractOrgTest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.jpa.domain.AbstractPersistable;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -68,7 +68,7 @@ class ProjectRepositoryTest extends AbstractOrgTest {
 			final var page = repository.findAllLight(user, "", PageRequest.of(0, 1000));
 			Assertions.assertEquals(expected.size(), page.getTotalElements(), user);
 			final var actual = page.getContent().stream()
-					.collect(Collectors.toMap(r -> ((AbstractPersistable<Integer>) r[0]).getId(), r -> (Long) r[1]));
+					.collect(Collectors.toMap(r -> ((Project) r[0]).getId(), r -> (Long) r[1]));
 			Assertions.assertEquals(expected, actual.keySet(), user);
 			actual.forEach((p, c) -> Assertions.assertEquals(counts.get(p), c, user + "/" + p));
 			total += actual.size();
